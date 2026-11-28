@@ -9,12 +9,12 @@ FROM maven:3.9.6-eclipse-temurin-17 AS build
 WORKDIR /app
 
 # Cache dependencies separately
-COPY pom.xml .
-RUN mvn dependency:go-offline -B
+COPY backend/pom.xml backend/pom.xml
+RUN mvn -f backend/pom.xml dependency:go-offline -B
 
 # Copy source and build (skip tests during image build)
 COPY src ./src
-RUN mvn package -DskipTests -B
+RUN mvn -f backend/pom.xml package -DskipTests -B
 
 # ─────────────────────────────────────────────
 # Stage 2 – Lightweight runtime image
@@ -26,7 +26,7 @@ WORKDIR /app
 # Create uploads directory
 RUN mkdir -p /app/uploads
 
-COPY --from=build /app/target/flowflix-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=build /app/backend/target/flowflix-0.0.1-SNAPSHOT.jar app.jar
 
 EXPOSE 8081
 

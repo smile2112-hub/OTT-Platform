@@ -82,7 +82,7 @@ pipeline {
                 )]) {
                     sh "echo $DOCKER_PASS | docker login -u $DOCKER_USER --password-stdin"
                     sh "docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:latest frontend"
-                    sh "docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest backend"
+                    sh "docker build -f backend/Dockerfile -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest ."
                     sh "docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}"
                     sh "docker push ${FRONTEND_IMAGE}:latest"
                     sh "docker push ${BACKEND_IMAGE}:${IMAGE_TAG}"
@@ -105,6 +105,7 @@ pipeline {
                 )]) {
                     sh """
                         kubectl apply -f k8s/mysql-deployment.yaml
+                        kubectl apply -f k8s/backend-service-account.yaml
                         kubectl apply -f k8s/backend-deployment.yaml
                         kubectl apply -f k8s/frontend-deployment.yaml
                         kubectl set image deployment/flowflix-frontend frontend=${FRONTEND_IMAGE}:${IMAGE_TAG}
