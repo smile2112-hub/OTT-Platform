@@ -8,18 +8,19 @@ Users can browse and search movies, register and sign in, manage favorites and w
 
 - JWT-based authentication and role-based access
 - Movie browsing, search, genres, featured, latest, trending, and recommended content
+- Optional LangChain4j personalized recommendations using the active movie catalog
 - Video playback, trailers, watch progress, and watch history
 - Favorites, watchlists, reviews, and ratings
 - UPI-style mock payment and subscription workflows
 - Admin dashboard and content management
 - MySQL persistence and Spring Boot Actuator health endpoints
+- Optional AWS S3 media storage with byte-range video streaming
 - Docker Compose, Jenkins CI/CD, and Kubernetes deployment
 
 ## Project Status
 
 FlowFlix is a complete full-stack academic project. Some repository structure and deployment cleanup is still required before it is production-ready:
 
-- Move or configure the Spring source under `backend/src/`, or configure Maven to use repository-root `src/`
 - Fix hardcoded frontend API URLs
 - Replace mock UPI payment handling with a real payment provider
 - Replace local and ephemeral media storage with persistent or object storage
@@ -34,7 +35,7 @@ React Browser
     v
 Spring Boot API :8081
     |                 |
-    | JDBC            | Local / persistent media storage
+    | JDBC            | Local uploads or AWS S3
     v                 v
 MySQL 8             uploads/
 
@@ -49,8 +50,9 @@ Docker Compose or Kubernetes
 | Area | Technology |
 |---|---|
 | Frontend | React 18, React Router, Axios, Bootstrap, React Bootstrap |
-| Backend | Spring Boot 2.7, Java 17, Spring Security, Spring Data JPA |
+| Backend | Spring Boot 2.7, Java 17, Spring Security, Spring Data JPA, LangChain4j (optional) |
 | Database | MySQL 8 |
+| Cloud storage | AWS S3 (optional) |
 | Authentication | JWT |
 | Containers | Docker and Docker Compose |
 | CI/CD | Jenkins |
@@ -72,7 +74,7 @@ OTT-Platform/
 └── CONTRIBUTORS.md                   # project contributors
 ```
 
-The Spring Java source is currently stored at the repository root in `src/`, while Maven metadata is in `backend/`. Run backend tooling from the repository root or align the Maven project layout before using the backend Docker and Jenkins stages.
+The Spring Java source is stored at the repository root in `src/`, while Maven metadata is in `backend/`. Maven is configured to compile the root source and test directories; run backend Maven commands with `backend/mvnw -f backend/pom.xml`.
 
 ## Prerequisites
 
@@ -106,8 +108,31 @@ cd OTT-Platform
 | `JWT_SECRET` | Development fallback | Secret used to sign JWT tokens |
 | `PAYMENT_UPI_ID` | Empty | Mock UPI payment identifier |
 | `PAYMENT_UPI_NAME` | `FlowFlix` | Mock UPI account name |
+| `STORAGE_PROVIDER` | `local` | Set to `s3` to store uploaded media in AWS S3 |
+| `AWS_REGION` | `us-east-1` | AWS region containing the media bucket |
+| `AWS_S3_BUCKET` | Empty | Required S3 bucket when `STORAGE_PROVIDER=s3` |
+| `AI_RECOMMENDATIONS_ENABLED` | `false` | Enables the LangChain4j recommendations endpoint |
+| `OPENAI_API_KEY` | Empty | Required when AI recommendations are enabled |
+| `OPENAI_MODEL_NAME` | `gpt-4o-mini` | OpenAI chat model used by LangChain4j |
 
 Never commit real database passwords, JWT secrets, payment credentials, Docker Hub tokens, or kubeconfig files.
+
+### AWS S3 media storage
+
+Set `STORAGE_PROVIDER=s3`, `AWS_REGION`, and `AWS_S3_BUCKET` to enable S3-backed posters, banners, trailers, and videos. Configure AWS credentials with the AWS SDK default credential chain (for example, an IAM role on EC2/ECS/EKS or local environment credentials); do not add access keys to application properties. The application's IAM identity needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` for the bucket's media objects. Keep the bucket private: the backend serves media through the existing `/api/files/**` and `/api/video/stream/{id}` endpoints, including ranged video requests.
+
+### LangChain4j recommendations
+
+Set `AI_RECOMMENDATIONS_ENABLED=true` and provide `OPENAI_API_KEY` to enable `POST /api/recommendation/ai`. The endpoint accepts a viewer preference and a result limit from 1 to 10:
+
+```json
+{
+  "preference": "thoughtful science fiction with strong characters",
+  "limit": 5
+}
+```
+
+The model receives the viewer preference and metadata for up to 50 active movies, selects catalog IDs, and the API filters its output against those IDs before returning recommendation DTOs. The AI integration is disabled by default, sends that request data to OpenAI when enabled, and requires a valid user JWT under the existing security rules. Do not include sensitive personal information in preferences.
 
 ### Frontend API configuration
 
@@ -129,13 +154,10 @@ docker run --name flowflix-mysql \
 
 ### Backend
 
-The current source layout prevents the existing Maven wrapper and Dockerfile from compiling successfully: Java sources are in root `src/`, while `backend/pom.xml` declares the Maven project under `backend/`.
-
-After moving or configuring the source layout, start the backend from the Maven project directory:
+Start the backend from the repository root:
 
 ```bash
-cd backend
-mvn spring-boot:run
+bash backend/mvnw -f backend/pom.xml spring-boot:run
 ```
 
 The backend listens on `http://localhost:8081` by default.
@@ -218,7 +240,7 @@ The backend exposes REST APIs under `/api`, with health endpoints outside `/api`
 | Movies | `GET /api/movie/getAllMovies`, `GET /api/movie/{id}`, `POST /api/movie` |
 | Discovery | `GET /api/movie/featured`, `GET /api/movie/latest`, `GET /api/movie/trending` |
 | Search | `GET /api/movie/search/{keyword}`, `GET /api/home/search/{keyword}` |
-| Recommendations | `GET /api/recommendation/trending`, `GET /api/recommendation/genre/{genre}` |
+| Recommendations | `GET /api/recommendation/trending`, `GET /api/recommendation/genre/{genre}`, `POST /api/recommendation/ai` (optional) |
 | Favorites | `POST /api/favorite/add`, `GET /api/favorite/my`, `GET /api/favorite/check/{movieId}` |
 | Watchlist | `POST /api/watchlist/add`, `GET /api/watchlist/my`, `DELETE /api/watchlist/remove/{movieId}` |
 | Watch history | `POST /api/history/save`, `GET /api/history/continue`, `GET /api/history/my` |
@@ -324,16 +346,16 @@ minikube service flowflix-frontend-service
 - Replace or remove the fixed default administrator setup before exposing the application.
 - Restrict CORS origins to deployed frontend domains.
 - The current Kubernetes media volume is an `emptyDir`; uploaded files are not persistent across rescheduling or pod replacement.
-- Use a persistent media volume or object storage for production uploads.
+- Local media storage remains the default; configure private AWS S3 storage for durable, multi-instance uploads.
 - The payment flow is a mock UPI workflow, not a live payment gateway integration.
 
 ## Known Repository Issues
 
-- Backend Java sources are in root `src/`, while Maven and Docker configuration are in `backend/`. This layout must be aligned for Maven/Docker/Jenkins builds.
+- Backend Java sources are in root `src/`, while Maven and Docker configuration are in `backend/`; Maven is configured to compile the root source tree.
 - The frontend contains duplicate legacy pages and routers that should be reconciled or removed.
 - The frontend includes hardcoded local API URLs.
 - The frontend currently emits React/ESLint warnings and should be cleaned before CI is configured to treat warnings as errors.
-- Media storage is local or ephemeral in Kubernetes.
+- Media storage is local or ephemeral in Kubernetes unless the optional S3 provider is enabled.
 - Legacy seed SQL and committed media files may require review before production use.
 
 ## Contributing

@@ -16,6 +16,8 @@ public interface RecommendationRepository extends JpaRepository<Movie, Long> {
 
     List<Movie> findByActiveTrue();
 
+    List<Movie> findTop50ByActiveTrueOrderByRatingDesc();
+
     // ==========================================
     // TRENDING MOVIES
     // ==========================================

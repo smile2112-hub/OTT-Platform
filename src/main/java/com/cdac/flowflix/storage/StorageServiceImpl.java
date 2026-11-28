@@ -6,11 +6,13 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import org.springframework.stereotype.Service;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.cdac.flowflix.util.FileUploadUtil;
 
 @Service
+@ConditionalOnProperty(name = "storage.provider", havingValue = "local", matchIfMissing = true)
 public class StorageServiceImpl implements StorageService {
 
     private static final String ROOT_UPLOAD =
