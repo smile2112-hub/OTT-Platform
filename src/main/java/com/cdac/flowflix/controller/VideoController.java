@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.cdac.flowflix.model.Movie;
 import com.cdac.flowflix.service.MovieService;
+import com.cdac.flowflix.storage.VideoStorage;
 
 import java.io.InputStream;
 
@@ -31,6 +32,9 @@ public class VideoController {
 
     @Autowired
     private MovieService movieService;
+
+    @Autowired(required = false)
+    private VideoStorage videoStorage;
 
 
     @GetMapping("/stream/{id}")
@@ -69,6 +73,9 @@ public class VideoController {
 
             }
 
+            if (videoStorage != null) {
+                return streamStoredVideo(videoFile, rangeHeader);
+            }
 
             Path videoPath =
                     Paths.get("uploads/videos/")
@@ -271,6 +278,65 @@ public class VideoController {
 
         }
 
+    }
+
+    private ResponseEntity<InputStreamResource> streamStoredVideo(
+            String filename,
+            String rangeHeader) throws IOException {
+        long fileSize = videoStorage.getVideoSize(filename);
+        if (fileSize == 0) {
+            return ResponseEntity.ok()
+                    .contentType(getVideoMediaType(filename))
+                    .contentLength(0)
+                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                    .body(new InputStreamResource(new java.io.ByteArrayInputStream(new byte[0])));
+        }
+
+        long start = 0;
+        long end = fileSize - 1;
+        boolean partial = rangeHeader != null && !rangeHeader.isEmpty();
+        if (partial) {
+            try {
+                HttpRange range = HttpRange.parseRanges(rangeHeader).get(0);
+                start = range.getRangeStart(fileSize);
+                end = range.getRangeEnd(fileSize);
+            } catch (RuntimeException exception) {
+                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        .header(HttpHeaders.CONTENT_RANGE, "bytes */" + fileSize)
+                        .build();
+            }
+            if (start < 0 || start >= fileSize || end < start) {
+                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        .header(HttpHeaders.CONTENT_RANGE, "bytes */" + fileSize)
+                        .build();
+            }
+            end = Math.min(end, fileSize - 1);
+        }
+
+        long contentLength = end - start + 1;
+        ResponseEntity.BodyBuilder response = partial
+                ? ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                : ResponseEntity.ok();
+        response.contentType(getVideoMediaType(filename))
+                .contentLength(contentLength)
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes");
+        if (partial) {
+            response.header(HttpHeaders.CONTENT_RANGE,
+                    "bytes " + start + "-" + end + "/" + fileSize);
+        }
+        return response.body(new InputStreamResource(
+                videoStorage.getVideoStream(filename, start, end)));
+    }
+
+    private MediaType getVideoMediaType(String filename) {
+        String lowerCaseFilename = filename.toLowerCase();
+        if (lowerCaseFilename.endsWith(".webm")) {
+            return MediaType.parseMediaType("video/webm");
+        }
+        if (lowerCaseFilename.endsWith(".ogg")) {
+            return MediaType.parseMediaType("video/ogg");
+        }
+        return MediaType.parseMediaType("video/mp4");
     }
 
 }
