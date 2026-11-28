@@ -18,6 +18,7 @@ spec:
       labels:
         app: flowflix-backend
     spec:
+      serviceAccountName: flowflix-backend
       containers:
         - name: backend
           image: aakanksha0499/flowflix-backend:latest
@@ -38,6 +39,24 @@ spec:
                 secretKeyRef:
                   name: flowflix-secrets
                   key: jwt-secret
+            - name: STORAGE_PROVIDER
+              valueFrom:
+                configMapKeyRef:
+                  name: flowflix-storage-config
+                  key: storage-provider
+                  optional: true
+            - name: AWS_REGION
+              valueFrom:
+                configMapKeyRef:
+                  name: flowflix-storage-config
+                  key: aws-region
+                  optional: true
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: flowflix-storage-config
+                  key: aws-s3-bucket
+                  optional: true
           readinessProbe:
             httpGet:
               path: /actuator/health

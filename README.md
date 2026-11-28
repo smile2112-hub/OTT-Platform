@@ -119,7 +119,31 @@ Never commit real database passwords, JWT secrets, payment credentials, Docker H
 
 ### AWS S3 media storage
 
-Set `STORAGE_PROVIDER=s3`, `AWS_REGION`, and `AWS_S3_BUCKET` to enable S3-backed posters, banners, trailers, and videos. Configure AWS credentials with the AWS SDK default credential chain (for example, an IAM role on EC2/ECS/EKS or local environment credentials); do not add access keys to application properties. The application's IAM identity needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` for the bucket's media objects. Keep the bucket private: the backend serves media through the existing `/api/files/**` and `/api/video/stream/{id}` endpoints, including ranged video requests.
+Set `STORAGE_PROVIDER=s3`, `AWS_REGION`, and `AWS_S3_BUCKET` to enable S3-backed posters, banners, trailers, and videos. Configure AWS credentials with the AWS SDK default credential chain (for example, an IAM role on EC2/ECS/EKS or local environment credentials); do not add access keys to application properties or commit them. The application's IAM identity needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` for the bucket's media objects. Keep the bucket private: the backend serves media through the existing `/api/files/**` and `/api/video/stream/{id}` endpoints, including ranged video requests.
+
+With S3 enabled, `POST /api/movie/createMovie` writes uploaded media to S3; the existing file and video endpoints read it back from S3.
+
+Docker Compose passes the S3 settings and optional AWS environment credentials through to the backend container. Use an IAM role when available; for local testing, export credentials in the shell without storing them in the repository:
+
+```bash
+export STORAGE_PROVIDER=s3 AWS_REGION=us-east-1 AWS_S3_BUCKET=your-bucket
+# Export AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_SESSION_TOKEN if needed.
+docker compose up --build
+```
+
+For Kubernetes, create the optional storage ConfigMap (replace the region and bucket), then apply the backend service account and deployment:
+
+```bash
+kubectl create configmap flowflix-storage-config \
+  --from-literal=storage-provider=s3 \
+  --from-literal=aws-region=us-east-1 \
+  --from-literal=aws-s3-bucket=your-bucket \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f k8s/backend-service-account.yaml
+kubectl apply -f k8s/backend-deployment.yaml
+```
+
+On EKS, associate the `flowflix-backend` service account with an IAM role that has the required S3 permissions (IRSA or EKS Pod Identity); do not put AWS access keys in the manifest. Without the ConfigMap, the application retains local storage.
 
 ### LangChain4j recommendations
 
@@ -308,6 +332,7 @@ Replace example secrets and Docker Hub image names before deployment.
 kubectl apply -f k8s/secrets.yaml
 kubectl apply -f k8s/mysql-deployment.yaml
 kubectl wait --for=condition=ready pod -l app=mysql --timeout=120s
+kubectl apply -f k8s/backend-service-account.yaml
 kubectl apply -f k8s/backend-deployment.yaml
 kubectl apply -f k8s/frontend-deployment.yaml
 ```
